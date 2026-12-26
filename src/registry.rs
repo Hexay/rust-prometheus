@@ -39,6 +39,7 @@ impl std::fmt::Debug for RegistryCore {
 impl RegistryCore {
     fn register(&mut self, c: Box<dyn Collector>) -> Result<()> {
         let mut desc_id_set = HashSet::new();
+        let mut new_dim_hashes = HashMap::new();
         let mut collector_id: u64 = 0;
 
         for desc in c.desc() {
@@ -48,7 +49,11 @@ impl RegistryCore {
                 return Err(Error::AlreadyReg);
             }
 
-            if let Some(hash) = self.dim_hashes_by_name.get(&desc.fq_name) {
+            if let Some(hash) = self
+                .dim_hashes_by_name
+                .get(&desc.fq_name)
+                .or_else(|| new_dim_hashes.get(&desc.fq_name))
+            {
                 if *hash != desc.dim_hash {
                     return Err(Error::Msg(format!(
                         "a previously registered descriptor with the \
@@ -60,8 +65,7 @@ impl RegistryCore {
                 }
             }
 
-            self.dim_hashes_by_name
-                .insert(desc.fq_name.clone(), desc.dim_hash);
+            new_dim_hashes.insert(desc.fq_name.clone(), desc.dim_hash);
 
             // If it is not a duplicate desc in this collector, add it to
             // the collector_id.
@@ -83,6 +87,7 @@ impl RegistryCore {
         match self.collectors_by_id.entry(collector_id) {
             HEntry::Vacant(vc) => {
                 self.desc_ids.extend(desc_id_set);
+                self.dim_hashes_by_name.extend(new_dim_hashes);
                 vc.insert(c);
                 Ok(())
             }
@@ -553,6 +558,24 @@ mod tests {
 
         let r = Registry::new();
         r.register(Box::new(mc)).unwrap();
+    }
+
+    #[test]
+    fn test_failed_register_reserves_no_names() {
+        let r = Registry::new();
+        let existing = Counter::new("c2", "c2 is a counter").unwrap();
+        r.register(Box::new(existing.clone())).unwrap();
+
+        let counters = vec![Counter::new("c1", "c1 is a counter").unwrap(), existing];
+        let descs = counters
+            .iter()
+            .flat_map(|c| c.desc().into_iter().cloned())
+            .collect();
+        let mc = MultipleCollector { descs, counters };
+        assert!(r.register(Box::new(mc)).is_err());
+
+        let other = Counter::new("c1", "another help text").unwrap();
+        r.register(Box::new(other)).unwrap();
     }
 
     #[test]
