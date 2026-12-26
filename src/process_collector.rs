@@ -99,7 +99,7 @@ impl ProcessCollector {
         .unwrap();
         // proc_start_time init once because it is immutable
         if let Ok(boot_time) = procfs::boot_time_secs() {
-            if let Ok(stat) = procfs::process::Process::myself().and_then(|p| p.stat()) {
+            if let Ok(stat) = procfs::process::Process::new(pid).and_then(|p| p.stat()) {
                 start_time.set(stat.starttime as i64 / *CLK_TCK + boot_time as i64);
             }
         }
@@ -226,5 +226,12 @@ mod tests {
         let r = registry::Registry::new();
         let res = r.register(Box::new(pc));
         assert!(res.is_ok());
+    }
+
+    #[test]
+    fn test_start_time_of_other_process() {
+        let own = ProcessCollector::for_self().start_time.get();
+        let first = ProcessCollector::new(1, "").start_time.get();
+        assert!(first < own);
     }
 }
